@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import click  # type: ignore
 
+from . import fast_validator
 from .batch_validator import validate_concurrently
 from .fast_validator import FastValidator
 from .utilities import set_schema_cache_size
@@ -618,6 +619,26 @@ def fast(
         sys.exit(1)
 
 
+@click.command()
+@click.argument(
+    "stac_files", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False)
+)
+def prefetch(stac_files: Tuple[str, ...]) -> None:
+    """Download the schemas that `fast` validation of STAC_FILES needs into its cache.
+
+    Set STAC_VALIDATOR_CACHE_DIR to choose the cache directory, for example while
+    building a Docker image, so later `stac-validator fast` (FastValidator,
+    get_validator) runs on the same kinds of objects need no network. The
+    `validate` and `batch` commands don't read this cache.
+    """
+    try:
+        uris = fast_validator.prefetch_schemas(stac_files, quiet=True)
+    except (RuntimeError, OSError, ValueError) as e:
+        click.secho(f"{e}", fg="red", err=True)
+        sys.exit(1)
+    click.echo(f"Cached {len(uris)} schema(s) in {fast_validator.LOCAL_SCHEMA_DIR}")
+
+
 @click.group()
 def cli():
     """STAC Validator - Validate STAC files against the STAC specification.
@@ -628,6 +649,7 @@ def cli():
       stac-validator batch <files> [options]
       stac-validator batch <file> --feature-collection [options]
       stac-validator fast <file> [options]
+      stac-validator prefetch <files>
     """
     pass
 
@@ -636,6 +658,7 @@ def cli():
 cli.add_command(main, name="validate")
 cli.add_command(batch, name="batch")
 cli.add_command(fast, name="fast")
+cli.add_command(prefetch, name="prefetch")
 
 
 if __name__ == "__main__":
