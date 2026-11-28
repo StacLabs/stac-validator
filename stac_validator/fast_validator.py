@@ -90,6 +90,31 @@ class FastSTACMultiValidationError(FastSTACValidationError):
         return f"Found {len(self.errors)} validation error(s): {err_list_str}"
 
 
+class SchemaFetchTransientError(RuntimeError):
+    """A schema could not be downloaded for a transient reason (timeout, connection
+    error, a body cut off or corrupted in transfer, HTTP 408, 429 or 5xx), so the record
+    was not validated and a retry may succeed.
+    """
+
+
+def _is_transient_fetch_error(e: requests.RequestException) -> bool:
+    if isinstance(
+        e,
+        (
+            requests.ConnectionError,
+            requests.Timeout,
+            requests.exceptions.ChunkedEncodingError,
+            requests.exceptions.ContentDecodingError,
+            requests.exceptions.RetryError,
+        ),
+    ):
+        return True
+    if not isinstance(e, requests.HTTPError) or e.response is None:
+        return False
+    status = e.response.status_code
+    return status in (408, 429) or status >= 500
+
+
 def get_cache_directory() -> str:
     r"""Determines a writable disk cache directory across environments (Docker, Lambda, CLI).
 
@@ -161,6 +186,20 @@ HTTP_SESSION.mount("http://", _http_adapter)
 HTTP_SESSION.mount("https://", _http_adapter)
 HTTP_SESSION.headers.update({"User-Agent": "stac-fast-cli/5.0"})
 
+# Schema downloads retry once, so a host that accepts connections but never
+# answers stalls each schema URI for about 20 s rather than 40 s.
+SCHEMA_HTTP_SESSION = requests.Session()
+_schema_http_adapter = HTTPAdapter(
+    pool_connections=100,
+    pool_maxsize=100,
+    max_retries=Retry(
+        total=1, backoff_factor=0.2, status_forcelist=[500, 502, 503, 504]
+    ),
+)
+SCHEMA_HTTP_SESSION.mount("http://", _schema_http_adapter)
+SCHEMA_HTTP_SESSION.mount("https://", _schema_http_adapter)
+SCHEMA_HTTP_SESSION.headers.update(HTTP_SESSION.headers)
+
 
 def get_local_path_for_uri(uri: str) -> str:
     """Creates a safe local filepath for a cached schema URL."""
@@ -200,11 +239,14 @@ def fetch_schema(uri: str, quiet: bool = False) -> Dict[str, Any]:
         click.secho(f"    [Network] Fetching: {uri}", fg="yellow", dim=True)
     logger.debug(f"Network cache miss. Fetching schema: {uri}")
     try:
-        response = HTTP_SESSION.get(uri, timeout=10)
+        response = SCHEMA_HTTP_SESSION.get(uri, timeout=10)
         response.raise_for_status()
         schema_dict = response.json()
     except requests.RequestException as e:
-        raise RuntimeError(f"Could not resolve schema: {uri}. Reason: {e}")
+        message = f"Could not resolve schema: {uri}. Reason: {e}"
+        if _is_transient_fetch_error(e):
+            raise SchemaFetchTransientError(message) from e
+        raise RuntimeError(message)
 
     # 4. Save to Disk Cache (Safeguarded)
     # Fail gracefully if cache directory is unwritable (e.g., Docker/Lambda)
@@ -290,12 +332,16 @@ def compile_unrolled_schema(schema_dict: Dict[str, Any], quiet: bool = False) ->
                 opt = optimize_schema_for_compiler(merged, remove_allof=False)
                 val = fastjsonschema.compile(opt, handlers=handlers_dict)
                 compiled_branches.append(val)
+            except SchemaFetchTransientError:
+                raise
             except Exception:
                 try:
                     # Tier 2: Aggressive optimization (strips oneOf/allOf)
                     opt = optimize_schema_for_compiler(merged, remove_allof=True)
                     val = fastjsonschema.compile(opt, handlers=handlers_dict)
                     compiled_branches.append(val)
+                except SchemaFetchTransientError:
+                    raise
                 except Exception:
                     pass
 
@@ -529,6 +575,8 @@ def _build_validator(
         logger.debug(
             f"Base schema {stac_type} {stac_version} compiled with unrolled branch compilation"
         )
+    except SchemaFetchTransientError:
+        raise
     except Exception:
         try:
             # Tier 2: If it fails, try aggressive patching (stripping allOf/oneOf/anyOf)
@@ -541,6 +589,8 @@ def _build_validator(
             logger.debug(
                 f"Base schema {stac_type} {stac_version} compiled with fastjsonschema (aggressive patching)"
             )
+        except SchemaFetchTransientError:
+            raise
         except Exception:
             # Tier 3: THE ULTIMATE FALLBACK
             # If fastjsonschema completely chokes, instantiate a cached jsonschema validator
@@ -558,7 +608,13 @@ def _build_validator(
             js_validator = ValidatorClass(raw_base_schema, resolver=resolver)
 
             def base_validator(data):
-                js_validator.validate(data)
+                try:
+                    js_validator.validate(data)
+                except Exception as e:
+                    # jsonschema wraps handler errors in its RefResolutionError
+                    if isinstance(e.__cause__, SchemaFetchTransientError):
+                        raise e.__cause__
+                    raise
 
             logger.debug(
                 f"Base schema {stac_type} {stac_version} compiled with cached jsonschema fallback"
@@ -590,6 +646,8 @@ def _build_validator(
                     raw_ext_schema,
                     handlers=handlers_dict,
                 )
+            except SchemaFetchTransientError:
+                raise
             except Exception:
                 try:
                     # Tier 1b: Standard optimization (strips duration format, if/then/else, keeps oneOf/allOf)
@@ -600,6 +658,8 @@ def _build_validator(
                         opt_schema,
                         handlers=handlers_dict,
                     )
+                except SchemaFetchTransientError:
+                    raise
                 except Exception:
                     # Tier 1c: Aggressive optimization (strips top-level allOf/oneOf as last resort)
                     opt_schema_aggr = optimize_schema_for_compiler(
@@ -627,6 +687,8 @@ def _build_validator(
             if has_branches:
                 try:
                     branch_val = compile_unrolled_schema(raw_ext_schema, quiet=quiet)
+                except SchemaFetchTransientError:
+                    raise
                 except Exception:
                     pass
 
@@ -635,6 +697,8 @@ def _build_validator(
             if not quiet:
                 click.secho(f"      ✅ {ext}", fg="green", dim=True)
 
+        except SchemaFetchTransientError:
+            raise
         except Exception as e:
             logger.warning(
                 f"Skipped extension due to compiler incompatibility: {ext} - {type(e).__name__}: {str(e)[:100]}"
@@ -725,7 +789,7 @@ class FastValidator:
         # Maximum recursion depth (root = 0); None means unlimited
         self.max_depth = max_depth
         # Transport for STAC resource fetches; schema fetching always uses
-        # the module-level HTTP_SESSION
+        # the module-level SCHEMA_HTTP_SESSION
         self.timeout = timeout
         self.session = session or HTTP_SESSION
         self.headers = headers

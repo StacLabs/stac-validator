@@ -6,6 +6,18 @@ The format is (loosely) based on [Keep a Changelog](http://keepachangelog.com/) 
 
 ## Unreleased
 
+### Added
+
+- **`SchemaFetchTransientError`**: `fetch_schema` raises this `RuntimeError` subclass when a schema can't be downloaded for a transient reason (timeout, connection error, a body cut off or corrupted in transfer, HTTP 408, 429 or 5xx, or exhausted retries), so callers can tell "schema unavailable, retry later" from an invalid record. A 404 or other 4xx still raises a plain `RuntimeError`.
+
+### Changed
+
+- **Schema Downloads Retry Once**: `fetch_schema` now uses its own `SCHEMA_HTTP_SESSION`, which retries a failed download once instead of three times, so a schema host that accepts connections but never answers stalls each schema URI for about 20 s instead of about 40 s. Crawler requests through `HTTP_SESSION` keep three retries.
+
+### Fixed
+
+- **Schema Outages No Longer Cache a Reduced Validator**: during a transient schema outage, `get_validator` used to skip the unreachable extension as "compiler incompatibility", or fall back to a partial or `jsonschema` base validator, and cache the result for the process lifetime. It now raises `SchemaFetchTransientError` and caches nothing, so the next call builds the full validator once the host is back. The `jsonschema` fallback, which resolves refs while validating, raises the same error on a lazy fetch failure. Extensions that 404 or don't compile are still skipped with a warning.
+
 ## [v4.7.1] - 2026-11-28
 
 ### Fixed

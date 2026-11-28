@@ -1,10 +1,15 @@
+import http.server
+import io
 import json
 import os
 import threading
 import time
 from concurrent.futures import Future
 
+import fastjsonschema
 import pytest
+import requests
+import urllib3
 
 from stac_validator import fast_validator
 from stac_validator.fast_validator import FastSTACMultiValidationError, FastValidator
@@ -2833,3 +2838,309 @@ class TestGetValidatorConcurrency:
         )
         assert was_cached is False
         validator({"id": "x"})
+
+
+GEOMETRY_URI = "https://geometry.example/geometry.json"
+EXTENSION_URI = "https://extension.example/v1.0.0/schema.json"
+
+
+def _response(url, status, body=b"{}"):
+    response = requests.Response()
+    response.status_code = status
+    response.reason = "test"
+    response.url = url
+    response._content = body
+    return response
+
+
+@pytest.fixture
+def schema_host(tmp_path, monkeypatch):
+    """Serve schemas from a dict through SCHEMA_HTTP_SESSION.get, with an empty disk cache."""
+
+    class Host:
+        def __init__(self):
+            self.schemas = {}
+            self.failures = {}
+            self.requested = []
+
+        def get(self, url, timeout=None):
+            self.requested.append(url)
+            if url in self.failures:
+                failure = self.failures[url]
+                if isinstance(failure, requests.Response):
+                    return failure
+                if isinstance(failure, int):
+                    return _response(url, failure)
+                raise failure
+            if url not in self.schemas:
+                raise AssertionError(f"Unexpected URL: {url}")
+            return _response(url, 200, json.dumps(self.schemas[url]).encode())
+
+    host = Host()
+    monkeypatch.setattr(fast_validator, "LOCAL_SCHEMA_DIR", str(tmp_path))
+    monkeypatch.setattr(fast_validator.SCHEMA_HTTP_SESSION, "get", host.get)
+    monkeypatch.setattr(fast_validator, "SCHEMA_CACHE", {})
+    monkeypatch.setattr(fast_validator, "VALIDATOR_CACHE", {})
+    monkeypatch.setattr(fast_validator, "VALIDATOR_BUILDS", {})
+    return host
+
+
+def _serve_item_schemas(host, version, base_schema=None):
+    host.schemas[_item_schema_uri(version)] = base_schema or {
+        "type": "object",
+        "required": ["id"],
+        "properties": {"geometry": {"$ref": GEOMETRY_URI}},
+    }
+    host.schemas[GEOMETRY_URI] = {"type": "object", "required": ["type"]}
+    host.schemas[EXTENSION_URI] = {
+        "type": "object",
+        "required": ["properties"],
+        "properties": {
+            "properties": {
+                "type": "object",
+                "required": ["ext:value"],
+                "properties": {"ext:value": {"type": "integer"}},
+            }
+        },
+    }
+
+
+def _item(**properties):
+    return {"id": "x", "geometry": {"type": "Point"}, "properties": properties}
+
+
+class TestSchemaFetchTransientError:
+    """Transient schema download failures raise SchemaFetchTransientError."""
+
+    @pytest.mark.parametrize(
+        "failing_uri", [_item_schema_uri("9.0.0"), GEOMETRY_URI], ids=["base", "ref"]
+    )
+    def test_base_schema_outage_raises(self, schema_host, failing_uri):
+        _serve_item_schemas(schema_host, "9.0.0")
+        cause = requests.ConnectionError("connection refused")
+        schema_host.failures[failing_uri] = cause
+
+        with pytest.raises(fast_validator.SchemaFetchTransientError) as excinfo:
+            fast_validator.get_validator("Item", "9.0.0", [], quiet=True)
+
+        assert isinstance(excinfo.value, RuntimeError)
+        assert excinfo.value.__cause__ is cause
+        assert failing_uri in schema_host.requested
+        assert fast_validator.VALIDATOR_CACHE == {}
+
+    def test_extension_outage_raises_and_caches_nothing(self, schema_host):
+        _serve_item_schemas(schema_host, "9.0.0")
+        cause = requests.Timeout("read timed out")
+        schema_host.failures[EXTENSION_URI] = cause
+
+        with pytest.raises(fast_validator.SchemaFetchTransientError) as excinfo:
+            fast_validator.get_validator("Item", "9.0.0", [EXTENSION_URI], quiet=True)
+
+        assert excinfo.value.__cause__ is cause
+        assert schema_host.requested[-1] == EXTENSION_URI
+        assert fast_validator.VALIDATOR_CACHE == {}
+        assert fast_validator.VALIDATOR_BUILDS == {}
+
+        del schema_host.failures[EXTENSION_URI]
+        validator, was_cached = fast_validator.get_validator(
+            "Item", "9.0.0", [EXTENSION_URI], quiet=True
+        )
+        assert was_cached is False
+        validator(_item(**{"ext:value": 1}))
+        with pytest.raises(FastSTACMultiValidationError, match="ext:value"):
+            validator(_item())
+
+    def test_outage_in_an_extension_ref_raises_and_caches_nothing(self, schema_host):
+        _serve_item_schemas(schema_host, "9.0.0")
+        defs_uri = "https://extension.example/v1.0.0/defs.json"
+        schema_host.schemas[defs_uri] = {
+            "properties": {"properties": {"required": ["ext:value"]}}
+        }
+        # allOf plus a sibling keyword, so the aggressive tier would strip the ref
+        schema_host.schemas[EXTENSION_URI] = {
+            "type": "object",
+            "allOf": [{"$ref": defs_uri}],
+        }
+        cause = requests.ConnectionError("connection refused")
+        schema_host.failures[defs_uri] = cause
+
+        with pytest.raises(fast_validator.SchemaFetchTransientError) as excinfo:
+            fast_validator.get_validator("Item", "9.0.0", [EXTENSION_URI], quiet=True)
+
+        assert excinfo.value.__cause__ is cause
+        assert schema_host.requested[-1] == defs_uri
+        assert fast_validator.VALIDATOR_CACHE == {}
+
+        del schema_host.failures[defs_uri]
+        validator, _ = fast_validator.get_validator(
+            "Item", "9.0.0", [EXTENSION_URI], quiet=True
+        )
+        with pytest.raises(FastSTACMultiValidationError, match="ext:value"):
+            validator(_item())
+
+    def test_outage_in_one_base_branch_raises_and_caches_nothing(self, schema_host):
+        down_uri = "https://down.example/part.json"
+        _serve_item_schemas(
+            schema_host,
+            "9.0.0",
+            base_schema={
+                "oneOf": [
+                    {"properties": {"geometry": {"$ref": GEOMETRY_URI}}},
+                    {"properties": {"geometry": {"$ref": down_uri}}},
+                ]
+            },
+        )
+        cause = requests.ConnectionError("connection reset")
+        schema_host.failures[down_uri] = cause
+
+        with pytest.raises(fast_validator.SchemaFetchTransientError) as excinfo:
+            fast_validator.get_validator("Item", "9.0.0", [], quiet=True)
+
+        assert excinfo.value.__cause__ is cause
+        assert down_uri in schema_host.requested
+        assert fast_validator.VALIDATOR_CACHE == {}
+
+    def test_jsonschema_fallback_raises_on_lazy_outage_then_recovers(
+        self, schema_host, monkeypatch
+    ):
+        _serve_item_schemas(schema_host, "9.0.0")
+
+        def fail_compile(*args, **kwargs):
+            raise fastjsonschema.JsonSchemaDefinitionException("forced")
+
+        monkeypatch.setattr(fast_validator, "compile_unrolled_schema", fail_compile)
+        monkeypatch.setattr(fast_validator.fastjsonschema, "compile", fail_compile)
+        validator, _ = fast_validator.get_validator("Item", "9.0.0", [], quiet=True)
+        cause = requests.ConnectionError("connection refused")
+        schema_host.failures[GEOMETRY_URI] = cause
+
+        with pytest.raises(fast_validator.SchemaFetchTransientError) as excinfo:
+            validator(_item())
+
+        assert excinfo.value.__cause__ is cause
+        assert schema_host.requested[-1] == GEOMETRY_URI
+
+        del schema_host.failures[GEOMETRY_URI]
+        validator(_item())
+        cached = fast_validator.VALIDATOR_CACHE[("Item", "9.0.0", ())]
+        assert cached is validator
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            408,
+            429,
+            503,
+            requests.exceptions.RetryError("too many 503 error responses"),
+            "truncated",
+            "corrupt-gzip",
+        ],
+        ids=["408", "429", "503", "retry-exhausted", "truncated-body", "corrupt-gzip"],
+    )
+    def test_fetch_schema_raises_typed_error_for_transient_failures(
+        self, schema_host, failure
+    ):
+        uri = "https://flaky.example/schema.json"
+        if failure == "truncated":
+            raw = urllib3.HTTPResponse(
+                body=io.BytesIO(b'{"type":'),
+                headers={"Content-Length": "64"},
+                status=200,
+                preload_content=False,
+                enforce_content_length=True,
+            )
+            truncated = requests.Response()
+            truncated.status_code = 200
+            truncated.raw = raw
+            schema_host.failures[uri] = truncated
+            expected_cause = requests.exceptions.ChunkedEncodingError
+        elif failure == "corrupt-gzip":
+            corrupt = requests.Response()
+            corrupt.status_code = 200
+            corrupt.raw = urllib3.HTTPResponse(
+                body=io.BytesIO(b"not gzip"),
+                headers={"Content-Encoding": "gzip"},
+                status=200,
+                preload_content=False,
+            )
+            schema_host.failures[uri] = corrupt
+            expected_cause = requests.exceptions.ContentDecodingError
+        else:
+            schema_host.failures[uri] = failure
+            expected_cause = (
+                requests.HTTPError if isinstance(failure, int) else type(failure)
+            )
+
+        with pytest.raises(fast_validator.SchemaFetchTransientError) as excinfo:
+            fast_validator.fetch_schema(uri, quiet=True)
+
+        assert isinstance(excinfo.value.__cause__, expected_cause)
+        assert uri in str(excinfo.value)
+
+    def test_base_schema_404_stays_plain_runtime_error(self, schema_host):
+        schema_host.failures[_item_schema_uri("9.0.0")] = 404
+
+        with pytest.raises(RuntimeError, match="Could not resolve schema") as excinfo:
+            fast_validator.get_validator("Item", "9.0.0", [], quiet=True)
+
+        assert not isinstance(excinfo.value, fast_validator.SchemaFetchTransientError)
+
+    def test_schema_downloads_retry_once_while_crawler_retries_three_times(
+        self, tmp_path, monkeypatch
+    ):
+        requests_seen = []
+
+        class AlwaysUnavailable(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests_seen.append(self.path)
+                self.send_response(503)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), AlwaysUnavailable)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        monkeypatch.setattr(fast_validator, "LOCAL_SCHEMA_DIR", str(tmp_path))
+        monkeypatch.setattr(fast_validator, "SCHEMA_CACHE", {})
+        try:
+            with pytest.raises(fast_validator.SchemaFetchTransientError):
+                fast_validator.fetch_schema(f"{base}/schema.json", quiet=True)
+            with pytest.raises(requests.exceptions.RetryError):
+                fast_validator.HTTP_SESSION.get(f"{base}/item.json", timeout=5)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        assert requests_seen.count("/schema.json") == 2
+        assert requests_seen.count("/item.json") == 4
+
+
+class TestExtensionSkipPreserved:
+    """Extensions that are missing or don't compile are still skipped with a warning."""
+
+    def test_missing_extension_is_skipped(self, schema_host, caplog):
+        _serve_item_schemas(schema_host, "9.0.0")
+        schema_host.failures[EXTENSION_URI] = 404
+
+        validator, _ = fast_validator.get_validator(
+            "Item", "9.0.0", [EXTENSION_URI], quiet=True
+        )
+
+        validator(_item())
+        assert EXTENSION_URI in caplog.text
+        assert ("Item", "9.0.0", (EXTENSION_URI,)) in fast_validator.VALIDATOR_CACHE
+
+    def test_incompatible_extension_is_skipped(self, schema_host, caplog):
+        _serve_item_schemas(schema_host, "9.0.0")
+        schema_host.schemas[EXTENSION_URI] = {"type": "string", "pattern": "("}
+
+        validator, _ = fast_validator.get_validator(
+            "Item", "9.0.0", [EXTENSION_URI], quiet=True
+        )
+
+        validator(_item())
+        assert EXTENSION_URI in caplog.text
+        assert ("Item", "9.0.0", (EXTENSION_URI,)) in fast_validator.VALIDATOR_CACHE
