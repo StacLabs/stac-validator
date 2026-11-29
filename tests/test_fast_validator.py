@@ -3025,6 +3025,43 @@ class TestSchemaFetchTransientError:
         cached = fast_validator.VALIDATOR_CACHE[("Item", "9.0.0", ())]
         assert cached is validator
 
+    def test_jsonschema_fallback_unwraps_an_implicitly_chained_outage(
+        self, schema_host, monkeypatch
+    ):
+        from urllib.parse import urldefrag
+
+        import jsonschema
+
+        def resolve_without_cause(self, url):
+            document_url, fragment = urldefrag(url)
+            try:
+                document = self.resolve_remote(document_url)
+            except Exception as exc:
+                # Chained only through __context__, as other jsonschema versions may
+                raise jsonschema.exceptions._RefResolutionError(exc)
+            return self.resolve_fragment(document, fragment)
+
+        monkeypatch.setattr(
+            jsonschema.validators._RefResolver,
+            "resolve_from_url",
+            resolve_without_cause,
+        )
+        _serve_item_schemas(schema_host, "9.0.0")
+
+        def fail_compile(*args, **kwargs):
+            raise fastjsonschema.JsonSchemaDefinitionException("forced")
+
+        monkeypatch.setattr(fast_validator, "compile_unrolled_schema", fail_compile)
+        monkeypatch.setattr(fast_validator.fastjsonschema, "compile", fail_compile)
+        validator, _ = fast_validator.get_validator("Item", "9.0.0", [], quiet=True)
+        cause = requests.ConnectionError("connection refused")
+        schema_host.failures[GEOMETRY_URI] = cause
+
+        with pytest.raises(fast_validator.SchemaFetchTransientError) as excinfo:
+            validator(_item())
+
+        assert excinfo.value.__cause__ is cause
+
     @pytest.mark.parametrize(
         "failure",
         [
@@ -3084,6 +3121,7 @@ class TestSchemaFetchTransientError:
             fast_validator.get_validator("Item", "9.0.0", [], quiet=True)
 
         assert not isinstance(excinfo.value, fast_validator.SchemaFetchTransientError)
+        assert isinstance(excinfo.value.__cause__, requests.HTTPError)
 
     def test_schema_downloads_retry_once_while_crawler_retries_three_times(
         self, tmp_path, monkeypatch

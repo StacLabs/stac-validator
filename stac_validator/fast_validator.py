@@ -187,7 +187,8 @@ HTTP_SESSION.mount("https://", _http_adapter)
 HTTP_SESSION.headers.update({"User-Agent": "stac-fast-cli/5.0"})
 
 # Schema downloads retry once, so a host that accepts connections but never
-# answers stalls each schema URI for about 20 s rather than 40 s.
+# answers stalls each schema URI for about 20 s rather than 40 s. Configure auth,
+# TLS or proxies for schema hosts here; HTTP_SESSION settings don't apply to them.
 SCHEMA_HTTP_SESSION = requests.Session()
 _schema_http_adapter = HTTPAdapter(
     pool_connections=100,
@@ -246,7 +247,7 @@ def fetch_schema(uri: str, quiet: bool = False) -> Dict[str, Any]:
         message = f"Could not resolve schema: {uri}. Reason: {e}"
         if _is_transient_fetch_error(e):
             raise SchemaFetchTransientError(message) from e
-        raise RuntimeError(message)
+        raise RuntimeError(message) from e
 
     # 4. Save to Disk Cache (Safeguarded)
     # Fail gracefully if cache directory is unwritable (e.g., Docker/Lambda)
@@ -611,9 +612,11 @@ def _build_validator(
                 try:
                     js_validator.validate(data)
                 except Exception as e:
-                    # jsonschema wraps handler errors in its RefResolutionError
-                    if isinstance(e.__cause__, SchemaFetchTransientError):
-                        raise e.__cause__
+                    # jsonschema wraps handler errors in its RefResolutionError,
+                    # chained explicitly today; __context__ covers implicit chaining
+                    cause = e.__cause__ or e.__context__
+                    if isinstance(cause, SchemaFetchTransientError):
+                        raise cause
                     raise
 
             logger.debug(

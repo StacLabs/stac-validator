@@ -12,7 +12,7 @@ The format is (loosely) based on [Keep a Changelog](http://keepachangelog.com/) 
 
 ### Changed
 
-- **Schema Downloads Retry Once**: `fetch_schema` now uses its own `SCHEMA_HTTP_SESSION`, which retries a failed download once instead of three times, so a schema host that accepts connections but never answers stalls each schema URI for about 20 s instead of about 40 s. Crawler requests through `HTTP_SESSION` keep three retries.
+- **Schema Downloads Retry Once**: `fetch_schema` now uses its own `SCHEMA_HTTP_SESSION`, which retries a failed download once instead of three times, so a schema host that accepts connections but never answers stalls each schema URI for about 20 s instead of about 40 s. Crawler requests through `HTTP_SESSION` keep three retries. Auth, TLS or proxy settings for schema hosts now belong on `SCHEMA_HTTP_SESSION`; those set on `HTTP_SESSION` no longer apply to schema downloads.
 
 ### Fixed
 
