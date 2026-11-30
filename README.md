@@ -13,29 +13,28 @@
    [![PyPI version](https://img.shields.io/pypi/v/stac-valid.svg?color=blue)](https://pypi.org/project/stac-valid/)
   [![STAC](https://img.shields.io/badge/STAC-1.1.0-blue.svg)](https://github.com/radiantearth/stac-spec/tree/v1.1.0)
 
+## Sponsors and Supporters
+
+The following organizations have contributed time and/or funding to support the development of this project:
+
+<p align="left">
+  <a href="https://healy-hyperspatial.github.io/"><img src="https://raw.githubusercontent.com/stac-utils/stac-fastapi-elasticsearch-opensearch/refs/heads/main/assets/hh-logo-blue.png" alt="Healy Hyperspatial" height="90" hspace="10"></a>
+  <a href="https://radiant.earth/"><img src="assets/radiant-earth.webp" alt="Radiant Earth Foundation" height="90" hspace="10"></a>
+  <a href="https://sparkgeo.com/"><img src="assets/sparkgeo_logo.jpeg" alt="Sparkgeo" height="90" hspace="10"></a>
+  <a href="https://cloudferro.com/"><img src="assets/cloudferro-logo.png" alt="CloudFerro" height="100" hspace="10"></a>
+  <a href="https://github.com/staclabs/"><img src="https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/raw/main/assets/staclabs-icon-black.png" alt="STAC Labs" height="90" hspace="10"></a>
+  <a href="https://www.fao.org/home"><img src="https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/raw/main/assets/fao-logo-blue-3lines-en.svg" alt="UN FAO" height="85" hspace="10"></a>
+</p>
 
 
-> ⚠️ **IMPORTANT NOTICE: PyPI Package Renamed** ⚠️
->
-> Due to an administrative transition, the PyPI package name for this project has changed. The `stac-validator` package on PyPI is no longer maintained. 
->
-> To get the latest updates, bug fixes, and features (v4.2.0 and beyond), you must now install **`stac-valid`**.
->
-> ### 🛠️ What you need to do
-> 
-> You only need to update your installation command or `requirements.txt`:
-> ```bash
-> # OLD
-> pip install stac-validator
-> 
-> # NEW
-> pip install stac-valid
-> ```
-> 
-> **Your existing Python code and CLI scripts DO NOT need to change.** > You will still use `import stac_validator` and the `stac-validator` CLI command exactly as you did before.
+
+## Latest News
+
+- **11/30/2026:** 📥 **Schema prefetch for offline validation (v4.9.0)** New `stac-validator prefetch <files>` command and `prefetch_schemas()` API: point them at your STAC objects and they record every schema URI the validator build requests — base schemas, extensions, and nested `$ref`s, including RAM-cache hits — and write them to the disk schema cache (`STAC_VALIDATOR_CACHE_DIR`). Bake that cache into a container image and validation runs with zero network access. Prefetch fails loudly on download errors, unavailable extensions, or an unwritable cache directory, so a "successful" build is guaranteed self-contained. See [Prefetching Schemas](#prefetching-schemas) for usage.
 
 ## Table of Contents
 
+- [Latest News](#latest-news)
 - [Overview](#overview)
 - [Documentation](#documentation)
 - [Requirements](#requirements)
@@ -1328,26 +1327,6 @@ $ stac-validator https://raw.githubusercontent.com/radiantearth/stac-spec/master
     }
 ]
 ```
-
-## Sponsors and Supporters
-
-The following organizations have contributed time and/or funding to support the development of this project:
-- [Healy Hyperspatial](https://healy-hyperspatial.github.io/)
-- [Radiant Earth Foundation](https://radiant.earth/)
-- [Sparkgeo](https://sparkgeo.com/)
-- [CloudFerro](https://cloudferro.com/)
-- [UN FAO](https://www.fao.org/home)
-
-<p align="left">
-  <a href="https://healy-hyperspatial.github.io/"><img src="https://raw.githubusercontent.com/stac-utils/stac-fastapi-elasticsearch-opensearch/refs/heads/main/assets/hh-logo-blue.png" alt="Healy Hyperspatial" height="100" hspace="20"></a>
-  <a href="https://radiant.earth/"><img src="assets/radiant-earth.webp" alt="Radiant Earth Foundation" height="100" hspace="20"></a>
-  <a href="https://sparkgeo.com/"><img src="assets/sparkgeo_logo.jpeg" alt="Sparkgeo" height="100" hspace="20"></a>
-  <a href="https://cloudferro.com/"><img src="assets/cloudferro-logo.png" alt="CloudFerro" height="110" hspace="20"></a>
-</p>
-<p align="left">
-  <a href="https://www.fao.org/home"><img src="https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/raw/main/assets/fao-logo-blue-3lines-en.svg" alt="UN FAO" height="90" hspace="15"></a>
-</p>
-
 
 ## Contributing
 
