@@ -15,29 +15,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy metadata files needed for installation
-COPY pyproject.toml ./
+COPY pyproject.toml uv.lock ./
 
-# Copy the actual source code directory 
+# Copy the actual source code directory
 # (Make sure this name matches what is in [tool.setuptools] packages)
 COPY stac_validator/ ./stac_validator/
 
-# Install dependencies using uv
+# Install the locked dependency set plus the server extra (fastapi, uvicorn)
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --system . uvicorn fastapi requests
+    uv sync --locked --extra server --no-editable
 
 # Copy the server directory specifically
 COPY server/ ./server/
 
-# Final install
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --system .
-
 # Create schema cache directory
 RUN mkdir -p local_schemas/.schemas && chmod -R 777 local_schemas
+
+ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000
 
 # Start the server using uvicorn
-# Note: Since we are in /app and copied the root, 
+# Note: Since we are in /app and copied the root,
 # 'server.server:app' points to 'server/server.py'
 CMD ["uvicorn", "server.server:app", "--host", "0.0.0.0", "--port", "8000"]

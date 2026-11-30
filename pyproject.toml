@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stac_valid"
-version = "4.8.0"
+version = "4.9.0"
 description = "A package to validate STAC files"
 authors = [
     {name = "Jonathan Healy", email = "jon@healy-hyperspatial.dev"},
@@ -18,11 +18,11 @@ classifiers = [
     "Intended Audience :: Information Technology",
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: Apache Software License",
-    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.10",
     "Topic :: Scientific/Engineering :: GIS",
 ]
 keywords = ["STAC", "validation", "raster"]
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 dependencies = [
     "requests>=2.32.3",
     "jsonschema>=4.23.0",
@@ -50,6 +50,12 @@ dev = [
 ]
 pydantic = [
     "stac-pydantic>=3.3.0"
+]
+docs = [
+    "sphinx>=8.2.3; python_version >= '3.11'",
+    "sphinx_rtd_theme>=3.0.2; python_version >= '3.11'",
+    "myst-parser>=4.0.1; python_version >= '3.11'",
+    "sphinx-autodoc-typehints>=3.2.0; python_version >= '3.11'",
 ]
 server = [
     "fastapi>=0.111.0",

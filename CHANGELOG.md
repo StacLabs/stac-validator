@@ -6,9 +6,21 @@ The format is (loosely) based on [Keep a Changelog](http://keepachangelog.com/) 
 
 ## Unreleased
 
+## [v4.9.0] - 2026-11-30
+
+### Security
+
+- Pinned all GitHub Actions `uses:` references to full commit SHAs (zizmor `unpinned-uses`, #275); the existing Dependabot `github-actions` config keeps pinned digests updated going forward
+
 ### Added
 
 - **Schema Prefetch**: `prefetch_schemas()` and the `stac-validator prefetch <files>` command write every schema that validating the given STAC objects needs to the disk cache (`STAC_VALIDATOR_CACHE_DIR`), so a container built with a filled cache validates without network access. They record the URIs the validator build requests, including nested refs and RAM-cache hits, and fail on a download error, a base schema that needs the `jsonschema` fallback, two URIs in one run sharing a cache file, or an unusable `STAC_VALIDATOR_CACHE_DIR`.
+
+### Changed
+
+- Development tooling converted to `uv` (mirroring stac-check): `uv.lock` added, CI workflows use `astral-sh/setup-uv` + `uv sync --locked`, publishing uses `uv build`/`uv publish`, and both Dockerfiles install from the lockfile via `uv sync`
+- `requires-python` bumped from `>=3.8` to `>=3.10` — dev dependencies (e.g. `mypy`) already required it and the CI matrix only tests 3.10–3.13
+- Removed `tox.ini`/`tox/Dockerfile-tox` and pip-based Makefile targets; `make` targets now wrap `uv`/`uvx`
 
 ## [v4.8.0] - 2026-11-29
 

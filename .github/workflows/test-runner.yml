@@ -11,7 +11,31 @@ on:
       - dev
 
 jobs:
+  pre-commit:
+    name: Run pre-commit checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install --default 3.12
+
+      - name: Install dependencies
+        run: uv sync --locked --extra dev --python 3.12
+
+      - name: Run pre-commit checks
+        run: uvx pre-commit run --show-diff-on-failure --all-files
+
+      - name: Run mypy
+        run: uv run mypy stac_validator/
+
   test:
+    needs: pre-commit # This ensures tests run after pre-commit checks
     name: Execute tests
     runs-on: ubuntu-latest
     strategy:
@@ -19,26 +43,14 @@ jobs:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
-      - uses: actions/checkout@v7
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
-          python-version: ${{ matrix.python-version }}
+          enable-cache: true
 
-      - name: Run mypy
-        if: matrix.python-version == '3.12'
-        run: |
-          pip install .
-          pip install -e .[dev]
-          mypy stac_validator/
+      - name: Install dependencies
+        run: uv sync --locked --extra dev --python ${{ matrix.python-version }}
 
-      - name: Run pre-commit
-        if: matrix.python-version == '3.12'
-        run: |
-          pre-commit install
-          pre-commit run --all-files
-
-      - name: Run tox
-        run: |
-          pip install tox
-          tox -e py
+      - name: Run unit tests
+        run: uv run pytest -v

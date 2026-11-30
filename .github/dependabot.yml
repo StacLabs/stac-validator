@@ -17,6 +17,7 @@ updates:
     allow:
       - dependency-type: "all"
 
+  # Keeps pinned GitHub Actions SHAs updated (#275)
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

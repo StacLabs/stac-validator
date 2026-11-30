@@ -130,10 +130,10 @@ $ pip install stac-valid
 $ pip install .
 ```
 
-or for local development
+or for local development with [uv](https://docs.astral.sh/uv/)
 
 ```bash
-$ pip install -e '.[dev]'
+$ uv sync --extra dev
 ```
 
 The [Makefile](./Makefile) has convenience commands if Make is installed.
