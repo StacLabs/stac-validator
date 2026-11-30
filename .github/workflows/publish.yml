@@ -11,21 +11,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Set up Python 3.10
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.10"
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install setuptools wheel twine build
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
       - name: Build package
-        run: |
-          python -m build
+        run: uv build
 
       # Also publish a stub to the legacy `stac-validator` PyPI project so
       # `pip install stac-validator` pulls in stac-valid (see alias/).
@@ -33,15 +24,12 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           sed -i "s/__VERSION__/$VERSION/g" alias/pyproject.toml
-          python -m build alias --outdir dist
+          uv build alias --out-dir dist
 
       - name: Publish package to PyPI
         env:
-          TWINE_USERNAME: "__token__"
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: |
           # PYPI_API_TOKEN must be valid for BOTH projects — use an
           # account-scoped token, or split this into two steps with a second
           # secret if the token is scoped to stac-valid only.
-          twine upload dist/stac_valid-*
-          twine upload dist/stac_validator-*
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv publish
