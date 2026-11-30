@@ -14,7 +14,7 @@ code-check:		## Check and format code using pre-commit
 
 test:			## Run the tests
 	uv run pytest --verbose
-	uv run pytest --mypy stac_validator
+	uv run mypy stac_validator/
 
 build-docker:		## Build a Docker container
 	docker build -t stac-validator .

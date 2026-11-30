@@ -1098,6 +1098,14 @@ $ make test
 $ pytest -v
 ```
 
+Lint and type checks run through [pre-commit](https://pre-commit.com/) (invoked with `uvx`, no dev install needed):
+
+```bash
+$ make code-check
+# or
+$ uvx pre-commit run --all-files
+```
+
 See the [tests](./tests/test_stac_validator.py) files for examples on different usages.
 
 ## Additional Examples

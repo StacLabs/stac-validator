@@ -6,6 +6,10 @@ The format is (loosely) based on [Keep a Changelog](http://keepachangelog.com/) 
 
 ## Unreleased
 
+### Security
+
+- Removed `pre-commit` and `pytest-mypy` from the `dev` extra so `uv.lock` no longer pins `filelock` — no patched release exists for Python 3.10 (CVE-2026-112940, Dependabot alert). `pre-commit` still runs via `uvx` (CI/Makefile), and `make test` now calls `uv run mypy` directly instead of `pytest --mypy`
+
 ## [v4.9.0] - 2026-11-30
 
 ### Security
