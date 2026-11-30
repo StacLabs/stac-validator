@@ -6,6 +6,10 @@ The format is (loosely) based on [Keep a Changelog](http://keepachangelog.com/) 
 
 ## Unreleased
 
+### Added
+
+- **Schema Prefetch**: `prefetch_schemas()` and the `stac-validator prefetch <files>` command write every schema that validating the given STAC objects needs to the disk cache (`STAC_VALIDATOR_CACHE_DIR`), so a container built with a filled cache validates without network access. They record the URIs the validator build requests, including nested refs and RAM-cache hits, and fail on a download error, a base schema that needs the `jsonschema` fallback, two URIs in one run sharing a cache file, or an unusable `STAC_VALIDATOR_CACHE_DIR`.
+
 ## [v4.8.0] - 2026-11-29
 
 ### Added

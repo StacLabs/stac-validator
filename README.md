@@ -46,6 +46,7 @@
     - [Legacy Validation](#legacy-validation)
   - [Batch Validation](#batch-validation)
   - [Fast Validation](#fast-validation)
+  - [Prefetching Schemas](#prefetching-schemas)
   - [API Server (FastAPI)](#api-server-fastapi)
   - [Python](#python)
 - [Schema Cache Settings](#schema-cache-settings)
@@ -691,6 +692,33 @@ else:
 | CI/CD pipelines (resource-rich) | `batch` | Parallelization, maximum throughput, consistent output |
 | Development/testing | `fast` | Instant feedback, detailed metrics, minimal overhead |
 | Complex validation rules | `validate` | Full control over validation options, recursive validation |
+
+#### Prefetching Schemas
+
+`get_validator` downloads every schema a validator needs the first time it builds one: the base STAC schema, each extension, and everything they `$ref`. In a container with an empty cache, the first build after each start waits on those downloads. If a schema host is down, the build raises `SchemaFetchTransientError`, for the base schema and for extensions alike. `prefetch` fills the disk cache ahead of time so later builds read it instead of the network. The cache belongs to the `fast` engine (`stac-validator fast`, `FastValidator`, `get_validator`); `validate` and `batch` don't read it.
+
+```bash
+# Cache what validating these objects needs (FeatureCollections contribute each feature)
+$ STAC_VALIDATOR_CACHE_DIR=/opt/stac-schemas stac-validator prefetch item.json collection.json
+Cached 28 schema(s) in /opt/stac-schemas
+```
+
+Pass one example of each kind of object you validate, since each distinct (type, version, extension list) builds its own validator. An object without a `type` is prepared as a Catalog, as `fast` validates it, and also as a Collection when it has `extent`, as recursive validation does. The command records the URIs the validator build actually requests, nested refs included, and writes each one to the cache. It exits non-zero, naming the problem, when:
+
+- a schema can't be downloaded;
+- a base schema only compiles with the `jsonschema` fallback, which fetches refs while validating, so it can't be prepared offline;
+- two schema URIs requested in the same run map to the same cache file;
+- `STAC_VALIDATOR_CACHE_DIR` is set but can't be used (the cache would otherwise fall back to another directory).
+
+In a Docker image, run it at build time and keep `STAC_VALIDATOR_CACHE_DIR` set at run time:
+
+```dockerfile
+ENV STAC_VALIDATOR_CACHE_DIR=/opt/stac-schemas
+COPY examples/ /tmp/examples/
+RUN stac-validator prefetch /tmp/examples/*.json
+```
+
+From Python, `stac_validator.fast_validator.prefetch_schemas([...])` takes file paths (`str` or `os.PathLike`) or dicts and returns the cached URIs. It raises `RuntimeError` on the same conditions, and `ValueError` naming the input when a file can't be read or parsed, or an input isn't a JSON object with the expected field types. Prefetching removes the download from the first build, but not the compile: prefetch compiles each key to find its schemas without filling the in-process validator cache, and every process that later reads the cache compiles once per extension set.
 
 #### API Server (FastAPI)
 
