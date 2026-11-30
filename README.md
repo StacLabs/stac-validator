@@ -1336,12 +1336,16 @@ The following organizations have contributed time and/or funding to support the 
 - [Radiant Earth Foundation](https://radiant.earth/)
 - [Sparkgeo](https://sparkgeo.com/)
 - [CloudFerro](https://cloudferro.com/)
+- [UN FAO](https://www.fao.org/home)
 
 <p align="left">
   <a href="https://healy-hyperspatial.github.io/"><img src="https://raw.githubusercontent.com/stac-utils/stac-fastapi-elasticsearch-opensearch/refs/heads/main/assets/hh-logo-blue.png" alt="Healy Hyperspatial" height="100" hspace="20"></a>
   <a href="https://radiant.earth/"><img src="assets/radiant-earth.webp" alt="Radiant Earth Foundation" height="100" hspace="20"></a>
   <a href="https://sparkgeo.com/"><img src="assets/sparkgeo_logo.jpeg" alt="Sparkgeo" height="100" hspace="20"></a>
   <a href="https://cloudferro.com/"><img src="assets/cloudferro-logo.png" alt="CloudFerro" height="110" hspace="20"></a>
+</p>
+<p align="left">
+  <a href="https://www.fao.org/home"><img src="https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/raw/main/assets/fao-logo-blue-3lines-en.svg" alt="UN FAO" height="90" hspace="15"></a>
 </p>
 
 
