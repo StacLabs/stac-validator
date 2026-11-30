@@ -718,7 +718,7 @@ COPY examples/ /tmp/examples/
 RUN stac-validator prefetch /tmp/examples/*.json
 ```
 
-From Python, `stac_validator.fast_validator.prefetch_schemas([...])` takes file paths or dicts, returns the cached URIs and raises `RuntimeError` on the same conditions. Prefetching removes the download from the first build, but not the compile: prefetch compiles each key to find its schemas without filling the in-process validator cache, and every process that later reads the cache compiles once per extension set.
+From Python, `stac_validator.fast_validator.prefetch_schemas([...])` takes file paths (`str` or `os.PathLike`) or dicts and returns the cached URIs. It raises `RuntimeError` on the same conditions, and `ValueError` naming the input when a file can't be read or parsed, or an input isn't a JSON object with the expected field types. Prefetching removes the download from the first build, but not the compile: prefetch compiles each key to find its schemas without filling the in-process validator cache, and every process that later reads the cache compiles once per extension set.
 
 #### API Server (FastAPI)
 

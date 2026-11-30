@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -202,9 +203,35 @@ class TestPrefetchSchemas:
             json.dumps({"type": "FeatureCollection", "features": [_item()]})
         )
 
-        cached = fast_validator.prefetch_schemas([str(path)])
+        assert EXTENSION_URI in fast_validator.prefetch_schemas([str(path)])
+        assert EXTENSION_URI in fast_validator.prefetch_schemas([path])
 
-        assert EXTENSION_URI in cached
+    @pytest.mark.parametrize("content", [b"{not json", b"\xff\xfe"])
+    def test_unreadable_file_raises_value_error_naming_it(
+        self, schema_host, tmp_path, content
+    ):
+        path = tmp_path / "bad.json"
+        path.write_bytes(content)
+
+        with pytest.raises(ValueError, match=re.escape(str(path))):
+            fast_validator.prefetch_schemas([path])
+
+    def test_uri_missing_from_the_schema_cache_fails_and_is_named(self, schema_host):
+        host_get = schema_host.get
+
+        def get(url, timeout=None):
+            if url.split("#")[0] == EXTENSION_URI.rstrip("#"):
+                raise ValueError("not a requests error")
+            return host_get(url, timeout)
+
+        fast_validator.SCHEMA_HTTP_SESSION.get = get
+
+        with pytest.raises(RuntimeError, match="Schema prefetch failed") as excinfo:
+            fast_validator.prefetch_schemas([_item()])
+
+        assert f"{EXTENSION_URI}: requested but not in the schema cache" in str(
+            excinfo.value
+        )
 
     def test_unavailable_extension_fails_then_a_retry_fills_the_cache(
         self, schema_host
@@ -355,7 +382,13 @@ class TestPrefetchCommand:
         }
 
         result = subprocess.run(
-            ["stac-validator", "prefetch", str(item)],
+            [
+                sys.executable,
+                "-m",
+                "stac_validator.stac_validator",
+                "prefetch",
+                str(item),
+            ],
             capture_output=True,
             text=True,
             env=env,

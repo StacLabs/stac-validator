@@ -789,13 +789,17 @@ def _build_validator(
 
 
 def prefetch_schemas(
-    stac_objects: Iterable[Union[str, Dict[str, Any]]], quiet: bool = True
+    stac_objects: Iterable[Union[str, os.PathLike, Dict[str, Any]]], quiet: bool = True
 ) -> List[str]:
     """Writes every schema that validating these STAC objects needs to the disk cache.
 
     Builds a validator for each distinct (type, version, extensions) and records the
     URIs the build requests, so a later process with this cache needs no network.
     Accepts file paths or dicts; FeatureCollections contribute each feature.
+
+    Each schema is written as the build left it in SCHEMA_CACHE. Compiling can
+    rewrite relative refs in that copy, so a file may differ from the raw download
+    fetch_schema writes; it is the form a build that hits the RAM cache uses.
 
     Returns:
         The cached schema URIs.
@@ -804,6 +808,8 @@ def prefetch_schemas(
         RuntimeError: if a schema can't be fetched or written, if a base schema needs
         the jsonschema fallback (which resolves refs while validating), or if
         STAC_VALIDATOR_CACHE_DIR is set but unusable.
+        ValueError: if a file can't be read or parsed, or an input isn't a JSON
+        object with the expected field types, naming it.
     """
     env_dir = os.environ.get("STAC_VALIDATOR_CACHE_DIR")
     if env_dir and LOCAL_SCHEMA_DIR != env_dir:
@@ -814,10 +820,13 @@ def prefetch_schemas(
 
     keys: Dict[Tuple[str, str, Tuple[str, ...]], None] = {}
     for index, stac_object in enumerate(stac_objects):
-        if isinstance(stac_object, str):
-            source = stac_object
-            with open(stac_object) as f:
-                data = json.load(f)
+        if isinstance(stac_object, (str, os.PathLike)):
+            source = os.fspath(stac_object)
+            try:
+                with open(source, encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError) as e:
+                raise ValueError(f"{source}: {e}") from e
         else:
             source, data = f"object {index}", stac_object
         if not isinstance(data, dict):
@@ -873,17 +882,25 @@ def prefetch_schemas(
         requested.update(record["uris"])
 
     paths: Dict[str, str] = {}
+    schemas: Dict[str, Any] = {}
     for uri in requested:
         path = get_local_path_for_uri(uri)
         if path in paths:
             problems.append(f"{paths[path]} and {uri} share the cache file {path}")
         paths[path] = uri
+        with CACHE_LOCK:
+            schemas[uri] = SCHEMA_CACHE.get(uri)
+        if schemas[uri] is None:
+            problems.append(f"{uri}: requested but not in the schema cache")
     if problems:
         raise RuntimeError("Schema prefetch failed:\n  " + "\n  ".join(problems))
 
+    try:
+        os.makedirs(LOCAL_SCHEMA_DIR, exist_ok=True)
+    except OSError as e:
+        raise RuntimeError(f"Could not create {LOCAL_SCHEMA_DIR}: {e}") from e
     for path, uri in paths.items():
-        with CACHE_LOCK:
-            schema = SCHEMA_CACHE[uri]
+        schema = schemas[uri]
         # An entry that already matches stays as it is; one that's replaced keeps
         # its mode (compiling can rewrite relative refs in the cached copy)
         existing_mode = None
@@ -896,7 +913,6 @@ def prefetch_schemas(
             pass
         tmp_name = None
         try:
-            os.makedirs(LOCAL_SCHEMA_DIR, exist_ok=True)
             # Replace atomically so an interrupted run never truncates a good entry.
             # Mode 0666 lets the umask decide, as for fetch_schema's own writes,
             # since the runtime user may differ from the builder
