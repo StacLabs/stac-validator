@@ -3182,3 +3182,46 @@ class TestExtensionSkipPreserved:
         validator(_item())
         assert EXTENSION_URI in caplog.text
         assert ("Item", "9.0.0", (EXTENSION_URI,)) in fast_validator.VALIDATOR_CACHE
+
+
+class TestValidateDatetimeRange:
+    """Verify chronological RFC 3339 comparison in FastValidator._validate_datetime_range."""
+
+    @staticmethod
+    def _feature(start_datetime: str, end_datetime: str):
+        return {
+            "type": "Feature",
+            "properties": {
+                "start_datetime": start_datetime,
+                "end_datetime": end_datetime,
+            },
+        }
+
+    @pytest.mark.parametrize(
+        "start_dt,end_dt",
+        [
+            ("2023-01-01T00:00:00Z", "2023-01-01T00:00:00.500Z"),
+            ("2023-01-01T00:00:00Z", "2023-01-01T00:00:00+00:00"),
+            ("2023-01-01T02:00:00+02:00", "2023-01-01T01:00:00Z"),
+            ("2023-01-01t00:00:00z", "2023-01-01T01:00:00Z"),
+            ("2023-01-01T00:00:00.123456111Z", "2023-01-01T00:00:00.123456789Z"),
+            ("2023-01-01T00:00:00.5Z", "2023-01-01T00:00:00.500Z"),
+        ],
+    )
+    def test_valid_rfc3339_ranges_accepted(self, start_dt, end_dt):
+        fv = FastValidator("dummy.json", quiet=True)
+        fv._validate_datetime_range(self._feature(start_dt, end_dt))
+
+    @pytest.mark.parametrize(
+        "start_dt,end_dt",
+        [
+            ("2023-01-02T00:00:00Z", "2023-01-01T00:00:00Z"),
+            ("2023-01-01T00:00:00-05:00", "2023-01-01T01:00:00Z"),
+            ("2023-01-01T00:00:00.123456789Z", "2023-01-01T00:00:00.123456111Z"),
+            ("2023-01-01T00:00:00.500Z", "2023-01-01T00:00:00Z"),
+        ],
+    )
+    def test_inverted_rfc3339_ranges_rejected(self, start_dt, end_dt):
+        fv = FastValidator("dummy.json", quiet=True)
+        with pytest.raises(ValueError, match="start_datetime"):
+            fv._validate_datetime_range(self._feature(start_dt, end_dt))
