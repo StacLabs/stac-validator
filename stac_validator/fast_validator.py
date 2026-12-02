@@ -40,11 +40,11 @@ def _parse_rfc3339_datetime(ts: str) -> Optional[Tuple[datetime, Decimal]]:
 
     year, month, day, hour, minute, second = (int(match.group(i)) for i in range(1, 7))
     frac_str = match.group(7)
-    frac = Decimal(f"0.{frac_str}") if frac_str else Decimal(0)
-
-    if second == 60:
+    leap_second = second == 60
+    if leap_second:
         second = 59
-        frac += Decimal(1)
+    # The inserted second sorts after :59 and before the next minute.
+    frac = Decimal(f"{int(leap_second)}.{frac_str or '0'}")
 
     if match.group(8):
         tz = timezone.utc
