@@ -10,6 +10,8 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
@@ -23,6 +25,44 @@ from .utilities import validate_with_ref_resolver
 
 # Standard Python logger for FastAPI/Uvicorn integration
 logger = logging.getLogger(__name__)
+
+_RFC3339_RE = re.compile(
+    r"^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})"
+    r"(?:\.(\d+))?(?:([Zz])|([+-])(\d{2}):(\d{2}))$"
+)
+
+
+def _parse_rfc3339_datetime(ts: str) -> Optional[Tuple[datetime, Decimal]]:
+    """Parse an RFC 3339 timestamp into a UTC datetime and exact fractional seconds."""
+    match = _RFC3339_RE.match(ts)
+    if not match:
+        return None
+
+    year, month, day, hour, minute, second = (int(match.group(i)) for i in range(1, 7))
+    frac_str = match.group(7)
+    leap_second = second == 60
+    if leap_second:
+        second = 59
+    # The inserted second sorts after :59 and before the next minute.
+    frac = Decimal(f"{int(leap_second)}.{frac_str or '0'}")
+
+    if match.group(8):
+        tz = timezone.utc
+    else:
+        sign = 1 if match.group(9) == "+" else -1
+        tz_hour, tz_minute = int(match.group(10)), int(match.group(11))
+        if tz_hour > 23 or tz_minute > 59:
+            return None
+        tz = timezone(sign * timedelta(hours=tz_hour, minutes=tz_minute))
+
+    try:
+        dt_utc = datetime(year, month, day, hour, minute, second, tzinfo=tz).astimezone(
+            timezone.utc
+        )
+    except (ValueError, OverflowError):
+        return None
+
+    return dt_utc, frac
 
 
 def parse_json_pointer(expr_name: Optional[str]) -> str:
@@ -984,23 +1024,21 @@ class FastValidator:
         self.message: List[Dict[str, Any]] = []
 
     def _validate_datetime_range(self, data: Dict[str, Any]) -> None:
-        """Ensures start_datetime is not strictly after end_datetime per STAC Spec.
-
-        Uses lexicographical string comparison since RFC 3339 timestamps sort
-        chronologically when compared as strings. This avoids datetime parsing
-        issues in Python 3.8/3.9 with non-standard ISO 8601 formats.
-        """
+        """Ensures start_datetime is not strictly after end_datetime per STAC Spec."""
         if data.get("type") != "Feature":
             return
 
-        properties = data.get("properties", {})
+        properties = data.get("properties")
+        if not isinstance(properties, dict):
+            return
+
         start_str = properties.get("start_datetime")
         end_str = properties.get("end_datetime")
 
-        if start_str and end_str:
-            # RFC 3339 timestamps sort lexicographically, so we can compare as strings
-            # This avoids datetime.fromisoformat() parsing issues in Python 3.8/3.9
-            if start_str > end_str:
+        if isinstance(start_str, str) and isinstance(end_str, str):
+            start_dt = _parse_rfc3339_datetime(start_str)
+            end_dt = _parse_rfc3339_datetime(end_str)
+            if start_dt is not None and end_dt is not None and start_dt > end_dt:
                 raise ValueError(
                     f"Logical Error: start_datetime ({start_str}) cannot be strictly after end_datetime ({end_str})"
                 )
