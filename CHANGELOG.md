@@ -6,9 +6,16 @@ The format is (loosely) based on [Keep a Changelog](http://keepachangelog.com/) 
 
 ## Unreleased
 
+## [v4.9.1] - 2026-12-03
+
 ### Security
 
 - Removed `pre-commit` and `pytest-mypy` from the `dev` extra so `uv.lock` no longer pins `filelock` — no patched release exists for Python 3.10 (CVE-2026-112940, Dependabot alert). `pre-commit` still runs via `uvx` (CI/Makefile), and `make test` now calls `uv run mypy` directly instead of `pytest --mypy`
+
+### Fixed
+
+- **`start_datetime`/`end_datetime` Range Comparison**: `FastValidator._validate_datetime_range` now parses both timestamps as RFC 3339 and compares them chronologically instead of lexicographically, so inverted ranges are caught when the timestamps use different UTC offsets (e.g. `start` at `00:00:00-05:00` vs `end` at `01:00:00Z`) or fractional seconds of different widths. Leap seconds (`:60`) sort correctly — after `:59` of the same minute and before the next minute — and unparseable values are left to schema validation instead of being string-compared. [#327](https://github.com/stac-utils/stac-validator/pull/327)
+- **Dependabot Python Updates**: the Python ecosystem switched from `pip` to `uv` — `pip` cannot update `uv.lock`, so any Dependabot PR editing `pyproject.toml` would fail CI on `uv sync --locked`, and security fix PRs for pins that only exist in the lockfile (e.g. the `filelock` CVE above) could not be generated at all. Added `docker` ecosystem entries for the root and `server/` Dockerfiles, whose base images were untracked.
 
 ## [v4.9.0] - 2026-11-30
 
@@ -599,7 +606,8 @@ The format is (loosely) based on [Keep a Changelog](http://keepachangelog.com/) 
 - With the newest version - 1.0.0-beta.2 - items will run through jsonchema validation before the PySTAC validation. The reason for this is that jsonschema will give more informative error messages. This should be addressed better in the future. This is not the case with the --recursive option as time can be a concern here with larger collections.
 - Logging. Various additions were made here depending on the options selected. This was done to help assist people to update their STAC collections.
 
-[Unreleased]: https://github.com/sparkgeo/stac-validator/compare/v4.9.0..main
+[Unreleased]: https://github.com/sparkgeo/stac-validator/compare/v4.9.1..main
+[v4.9.1]: https://github.com/sparkgeo/stac-validator/compare/v4.9.0..v4.9.1
 [v4.9.0]: https://github.com/sparkgeo/stac-validator/compare/v4.8.0..v4.9.0
 [v4.8.0]: https://github.com/sparkgeo/stac-validator/compare/v4.7.1..v4.8.0
 [v4.7.1]: https://github.com/sparkgeo/stac-validator/compare/v4.7.0..v4.7.1
