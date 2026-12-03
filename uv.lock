@@ -1888,7 +1888,7 @@ wheels = [
 
 [[package]]
 name = "stac-valid"
-version = "4.9.0"
+version = "4.9.1"
 source = { editable = "." }
 dependencies = [
     { name = "click" },

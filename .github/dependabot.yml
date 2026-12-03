@@ -1,6 +1,6 @@
 version: 2
 updates:
-  - package-ecosystem: "pip"
+  - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "weekly"
@@ -29,4 +29,32 @@ updates:
       - "jonhealy1"
     commit-message:
       prefix: "ci(deps):"
+      include: "scope"
+
+  # Docker base images; dependabot does not recurse into subdirectories,
+  # so the server Dockerfile needs its own entry.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+    open-pull-requests-limit: 5
+    reviewers:
+      - "jonhealy1"
+    commit-message:
+      prefix: "chore(deps):"
+      include: "scope"
+
+  - package-ecosystem: "docker"
+    directory: "/server"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+    open-pull-requests-limit: 5
+    reviewers:
+      - "jonhealy1"
+    commit-message:
+      prefix: "chore(deps):"
       include: "scope"

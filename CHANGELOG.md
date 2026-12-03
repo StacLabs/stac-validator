@@ -15,6 +15,7 @@ The format is (loosely) based on [Keep a Changelog](http://keepachangelog.com/) 
 ### Fixed
 
 - **`start_datetime`/`end_datetime` Range Comparison**: `FastValidator._validate_datetime_range` now parses both timestamps as RFC 3339 and compares them chronologically instead of lexicographically, so inverted ranges are caught when the timestamps use different UTC offsets (e.g. `start` at `00:00:00-05:00` vs `end` at `01:00:00Z`) or fractional seconds of different widths. Leap seconds (`:60`) sort correctly — after `:59` of the same minute and before the next minute — and unparseable values are left to schema validation instead of being string-compared. [#327](https://github.com/stac-utils/stac-validator/pull/327)
+- **Dependabot Python Updates**: the Python ecosystem switched from `pip` to `uv` — `pip` cannot update `uv.lock`, so any Dependabot PR editing `pyproject.toml` would fail CI on `uv sync --locked`, and security fix PRs for pins that only exist in the lockfile (e.g. the `filelock` CVE above) could not be generated at all. Added `docker` ecosystem entries for the root and `server/` Dockerfiles, whose base images were untracked.
 
 ## [v4.9.0] - 2026-11-30
 
