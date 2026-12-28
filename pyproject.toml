@@ -40,7 +40,7 @@ dev = [
     "requests-mock",
     "types-setuptools",
     "stac-pydantic>=3.3.0",
-    "mypy==2.4.1",
+    "mypy==2.5.0",
     "types-attrs",
     "types-requests",
     "types-jsonschema",
