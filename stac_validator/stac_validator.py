@@ -315,8 +315,10 @@ def main(
             valid = stac.run()
         elif collections:
             stac.validate_collections()
+            valid = stac.valid
         else:
             stac.validate_item_collection()
+            valid = stac.valid
 
         message = stac.message
         if "version" in message[0]:

@@ -845,6 +845,9 @@ class StacValidate:
         # Restore the original stac_file
         self.stac_file = original_stac_file
 
+        # run() leaves the result of the last item only
+        self.valid = all(m.get("valid_stac", False) for m in self.message)
+
     def validate_collections(self) -> None:
         """
         Validate STAC Collections from a /collections endpoint.
@@ -859,6 +862,9 @@ class StacValidate:
         for collection in collections["collections"]:
             self.schema = ""
             self.validate_dict(collection)
+
+        # run() leaves the result of the last collection only
+        self.valid = all(m.get("valid_stac", False) for m in self.message)
 
     def validate_item_collection(self) -> None:
         """
@@ -897,6 +903,7 @@ class StacValidate:
                 )
             }
             self.message.append(message)
+            self.valid = False
 
     def pydantic_validator(self, stac_type: str) -> Dict:
         """
