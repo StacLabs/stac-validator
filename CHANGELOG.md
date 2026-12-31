@@ -6,6 +6,10 @@ The format is (loosely) based on [Keep a Changelog](http://keepachangelog.com/) 
 
 ## Unreleased
 
+### Fixed
+
+- `stac-validator validate --item-collection` and `--collections` now exit with code 1 when an item or collection is invalid, or when fetching a page fails. They always exited with 0. `StacValidate.valid` now covers all the items or collections, not only the last one
+
 ## [v4.9.1] - 2026-12-03
 
 ### Security
